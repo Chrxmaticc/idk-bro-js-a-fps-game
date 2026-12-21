@@ -130,70 +130,64 @@ export function updateMovement(delta) {
         if (ps.slideTimer > 0.8) { ps.isSliding = false; ps.slideTimer = 0; }
     }
 
-    ps.direction.set(0, 0, 0);
     euler.setFromQuaternion(camera.quaternion);
     const forward = new THREE.Vector3(0, 0, -1).applyEuler(euler);
     const right = new THREE.Vector3(1, 0, 0).applyEuler(euler);
+    direction.set(0, 0, 0);
+    if (ps.moveForward) direction.add(forward);
+    if (ps.moveBackward) direction.add(forward.clone().negate());
+    if (ps.moveLeft) direction.add(right.clone().negate());
+    if (ps.moveRight) direction.add(right);
+    if (direction.lengthSq() > 0) direction.normalize();
 
-    if (ps.moveForward) ps.direction.add(forward);
-    if (ps.moveBackward) ps.direction.add(forward.clone().negate());
-    if (ps.moveLeft) ps.direction.add(right.clone().negate());
-    if (ps.moveRight) ps.direction.add(right);
+    let targetSpeed = ps.maxSpeed;
+    if (ps.isSprinting) targetSpeed *= ps.sprintMultiplier;
+    if (ps.isSliding) targetSpeed *= ps.slideBoost;
+    if (ps.isDiving) targetSpeed *= 0.4;
 
-    if (ps.direction.lengthSq() > 0) {
-        ps.direction.normalize();
-        let speed = ps.isSprinting ? ps.maxSpeed * ps.sprintMultiplier : ps.maxSpeed;
-        if (ps.isSliding) speed *= ps.slideBoost;
+    const accel = ps.acceleration;
+    const desiredVelocity = direction.clone().multiplyScalar(targetSpeed);
+    const velocityDelta = desiredVelocity.sub(velocity.clone());
+    velocity.add(velocityDelta.multiplyScalar(Math.min(accel * delta, 1)));
 
-        let control = ps.isJumping ? ps.airControl : 1.0;
-        const targetVel = ps.direction.clone().multiplyScalar(speed);
-        const diff = targetVel.sub(ps.velocity);
-        diff.x = Math.clamp(diff.x, -ps.acceleration * delta * control, ps.acceleration * delta * control);
-        diff.z = Math.clamp(diff.z, -ps.acceleration * delta * control, ps.acceleration * delta * control);
-        ps.velocity.add(diff);
+    const friction = (ps.isJumping || ps.isSliding) ? 0 : ps.friction;
+    const airControl = (ps.isJumping || ps.isSliding) ? ps.airControl : 1;
+    velocity.x -= velocity.x * friction * delta * airControl;
+    velocity.z -= velocity.z * friction * delta * airControl;
 
-        ps.velocity.x -= ps.velocity.x * ps.friction * delta * control;
-        ps.velocity.z -= ps.velocity.z * ps.friction * delta * control;
-    } else {
-        ps.velocity.x *= (1 - ps.friction * delta);
-        ps.velocity.z *= (1 - ps.friction * delta);
+    if (!ps.isJumping && !ps.isSliding && !ps.isDiving) {
+        velocity.y += ps.gravity * delta;
     }
 
-    ps.velocity.y += ps.gravity * delta;
-
-    if (ps.isJumping && !ps.hasJumped) {
-        ps.velocity.y = ps.jumpVelocity;
-        ps.hasJumped = true;
+    if (ps.isJumping && !ps.wasJumping) {
+        velocity.y = ps.jumpVelocity;
+        ps.wasJumping = true;
     }
 
-    ps.playerGroup.position.add(ps.velocity.clone().multiplyScalar(delta));
-    ps.playerGroup.position.y = Math.max(ps.groundY, ps.playerGroup.position.y);
+    const moveDelta = velocity.clone().multiplyScalar(delta);
+    playerGroup.position.add(moveDelta);
+    camera.position.set(
+        playerGroup.position.x,
+        playerGroup.position.y + ps.baseHeight,
+        playerGroup.position.z
+    );
 
-    if (ps.playerGroup.position.y <= ps.groundY && ps.velocity.y < 0) {
-        ps.velocity.y = 0;
+    if (camera.position.y < ps.groundY + ps.baseHeight) {
+        camera.position.y = ps.groundY + ps.baseHeight;
+        velocity.y = 0;
         ps.isJumping = false;
-        ps.hasJumped = false;
+        ps.wasJumping = false;
     }
-
-    camera.position.copy(ps.playerGroup.position);
-    camera.position.y += ps.baseHeight;
 
     if (ps.lean !== 0) {
-        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, ps.lean * 0.08, 0.1);
+        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, ps.lean * 0.15, 0.1);
     } else {
         camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, 0, 0.1);
     }
 
-    const isMoving = ps.moveForward || ps.moveBackward || ps.moveLeft || ps.moveRight;
-    if (isMoving && !ps.isJumping && !ps.isSliding && !ps.isDiving) {
-        walkTimer += delta * (ps.isSprinting ? 12 : 8);
-        const bob = Math.sin(walkTimer) * 0.05;
-        camera.position.y += bob;
-        playerBody.position.y = -0.1 + bob * 0.5;
-        playerBody.rotation.y = Math.sin(walkTimer * 0.5) * 0.05;
-    } else {
-        walkTimer = 0;
-        playerBody.position.y = THREE.MathUtils.lerp(playerBody.position.y, -0.1, 0.1);
-        playerBody.rotation.y = THREE.MathUtils.lerp(playerBody.rotation.y, 0, 0.1);
+    walkTimer += delta * (ps.isSprinting ? 12 : 8);
+    if (ps.moveForward || ps.moveBackward || ps.moveLeft || ps.moveRight) {
+        const bobAmount = ps.isSprinting ? 0.04 : 0.02;
+        camera.position.y += Math.sin(walkTimer) * bobAmount;
     }
 }
