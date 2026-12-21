@@ -9,11 +9,9 @@
         canvas { display: block; }
         #crosshair { position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; background: #fff; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; box-shadow: 0 0 2px #000; z-index: 10; }
         #ui { position: absolute; top: 20px; left: 20px; color: #fff; font-size: 24px; font-weight: bold; text-shadow: 2px 2px 0 #000; pointer-events: none; z-index: 10; }
-        
         #joystick-zone { position: absolute; bottom: 0; left: 0; width: 50%; height: 50%; z-index: 20; }
         #joystick-base { position: absolute; bottom: 40px; left: 40px; width: 120px; height: 120px; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; display: none; pointer-events: none; }
         #joystick-knob { position: absolute; top: 50%; left: 50%; width: 50px; height: 50px; background: rgba(255,255,255,0.5); border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; }
-
         #controls { position: absolute; bottom: 20px; right: 15px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; width: 200px; z-index: 20;}
         .btn { width: 50px; height: 50px; background: rgba(30, 30, 30, 0.7); border: 2px solid rgba(255, 255, 255, 0.4); border-radius: 50%; color: white; font-size: 10px; font-weight: bold; display: flex; align-items: center; justify-content: center; user-select: none; text-align: center; backdrop-filter: blur(4px); }
         .btn:active { background: rgba(255, 255, 255, 0.3); transform: scale(0.95); }
@@ -25,9 +23,7 @@
 <body>
     <div id="crosshair"></div>
     <div id="ui">🔫 1911: <span id="ammo">7</span></div>
-    
     <div id="joystick-zone"><div id="joystick-base"><div id="joystick-knob"></div></div></div>
-
     <div id="controls">
         <div class="btn lean-btn" id="lean-left-btn">LEAN L</div>
         <div class="btn lean-btn" id="lean-right-btn">LEAN R</div>
@@ -37,18 +33,15 @@
         <div class="btn" id="grab-btn">GRAB</div>
         <div class="btn" id="shoot-btn">FIRE</div>
     </div>
-
     <script type="importmap">
         { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
     </script>
-
     <script type="module">
         import * as THREE from 'three';
         import { updateMovement, setupMovement, playerState } from './movement.js';
         import { setupGun, updateGun, shootGun, inspectGun } from './guns.js';
         import { setupHostage, updateHostage, toggleGrab } from './hostage.js';
 
-        // ===== RENDERER =====
         const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -59,12 +52,10 @@
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         document.body.appendChild(renderer.domElement);
 
-        // ===== SCENE =====
         const scene = new THREE.Scene();
         scene.background = new THREE.Color(0x2a3a4a);
         scene.fog = new THREE.FogExp2(0x2a3a4a, 0.015);
 
-        // ===== PLAYER =====
         const player = new THREE.Object3D();
         player.position.set(0, 0, 10);
         scene.add(player);
@@ -73,7 +64,6 @@
         camera.position.y = 1.6;
         player.add(camera);
 
-        // ===== ENVIRONMENT MAP (cheap IBL via gradient) =====
         const envCanvas = document.createElement('canvas');
         envCanvas.width = 512; envCanvas.height = 512;
         const envCtx = envCanvas.getContext('2d');
@@ -87,13 +77,9 @@
         envTex.mapping = THREE.EquirectangularReflectionMapping;
         scene.environment = envTex;
 
-        // ===== LIGHTING =====
-        // Ambient fill
         scene.add(new THREE.AmbientLight(0xcce4ff, 0.45));
-        // Hemisphere
         scene.add(new THREE.HemisphereLight(0xb5d5ff, 0x3a5a3a, 0.5));
 
-        // Main sun
         const sun = new THREE.DirectionalLight(0xfff4e0, 2.5);
         sun.position.set(50, 80, 30);
         sun.castShadow = true;
@@ -108,84 +94,107 @@
         sun.shadow.bias = -0.0005;
         scene.add(sun);
 
-        // Secondary fill light
         const fill = new THREE.DirectionalLight(0x88aaff, 0.6);
         fill.position.set(-40, 20, -20);
         scene.add(fill);
 
-        // ===== TEXTURES (procedural) =====
-        function createNoiseTexture(baseColor, noiseAmt, scale) {
-            const c = document.createElement('canvas');
-            c.width = 512; c.height = 512;
+        // Concrete diffuse + normal (procedural)
+        function makeConcreteTexture() {
+            const w = 256, h = 256;
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
             const ctx = c.getContext('2d');
-            ctx.fillStyle = baseColor;
-            ctx.fillRect(0,0,512,512);
-            const imgData = ctx.getImageData(0,0,512,512);
-            const d = imgData.data;
-            for (let i = 0; i < d.length; i += 4) {
-                const n = (Math.random() - 0.5) * noiseAmt;
-                d[i]   = Math.max(0, Math.min(255, d[i]   + n));
-                d[i+1] = Math.max(0, Math.min(255, d[i+1] + n));
-                d[i+2] = Math.max(0, Math.min(255, d[i+2] + n));
+            ctx.fillStyle = '#7a7a7a'; ctx.fillRect(0, 0, w, h);
+            // noise
+            for (let i = 0; i < 4000; i++) {
+                const x = Math.random() * w, y = Math.random() * h;
+                const v = 80 + Math.random() * 80;
+                ctx.fillStyle = `rgb(${v},${v},${v})`;
+                ctx.fillRect(x, y, 1, 1);
             }
-            ctx.putImageData(imgData, 0, 0);
-            const t = new THREE.CanvasTexture(c);
-            t.wrapS = t.wrapT = THREE.RepeatWrapping;
-            t.repeat.set(scale, scale);
-            return t;
+            // dirt patches
+            for (let i = 0; i < 12; i++) {
+                const x = Math.random() * w, y = Math.random() * h, r = 8 + Math.random() * 20;
+                ctx.fillStyle = `rgba(50,50,45,${0.3 + Math.random() * 0.4})`;
+                ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+            }
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(4, 4);
+            return tex;
         }
 
-        const concreteTex = createNoiseTexture('#9a9a9a', 40, 4);
-        const concreteNorm = createNoiseTexture('#8080ff', 60, 4);
-        const concreteMat = new THREE.MeshStandardMaterial({
-            map: concreteTex,
-            normalMap: concreteNorm,
-            normalScale: new THREE.Vector2(0.5, 0.5),
-            roughness: 0.85,
-            metalness: 0.0
-        });
+        function makeConcreteNormal() {
+            const w = 256, h = 256;
+            const c = document.createElement('canvas'); c.width = w; c.height = h;
+            const ctx = c.getContext('2d');
+            const img = ctx.createImageData(w, h);
+            for (let i = 0; i < w * h; i++) {
+                const v = 128 + (Math.random() - 0.5) * 60;
+                img.data[i * 4] = 128;
+                img.data[i * 4 + 1] = v;
+                img.data[i * 4 + 2] = 255;
+                img.data[i * 4 + 3] = 255;
+            }
+            ctx.putImageData(img, 0, 0);
+            const tex = new THREE.CanvasTexture(c);
+            tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+            tex.repeat.set(4, 4);
+            return tex;
+        }
 
-        // ===== WORLD — ROOM =====
-        const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), concreteMat);
+        const concreteTex = makeConcreteTexture();
+        const concreteNorm = makeConcreteNormal();
+
+        // Floor
+        const floor = new THREE.Mesh(
+            new THREE.PlaneGeometry(60, 60),
+            new THREE.MeshStandardMaterial({
+                map: concreteTex,
+                normalMap: concreteNorm,
+                roughness: 0.85,
+                metalness: 0.05,
+            })
+        );
         floor.rotation.x = -Math.PI / 2;
         floor.receiveShadow = true;
         scene.add(floor);
 
-        const wallMat = concreteMat.clone();
-        wallMat.roughness = 0.9;
-        const backWall = new THREE.Mesh(new THREE.PlaneGeometry(60, 8), wallMat);
-        backWall.position.set(0, 4, -30);
-        backWall.receiveShadow = true; backWall.castShadow = false;
-        scene.add(backWall);
-        const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(60, 8), wallMat);
-        leftWall.position.set(-30, 4, 0);
-        leftWall.rotation.y = Math.PI / 2;
-        leftWall.receiveShadow = true;
-        scene.add(leftWall);
-        const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(60, 8), wallMat);
-        rightWall.position.set(30, 4, 0);
-        rightWall.rotation.y = -Math.PI / 2;
-        rightWall.receiveShadow = true;
-        scene.add(rightWall);
+        // Walls
+        const wallMat = new THREE.MeshStandardMaterial({
+            map: concreteTex,
+            normalMap: concreteNorm,
+            roughness: 0.85,
+            color: 0xbbbbbb,
+        });
+        const walls = [
+            { size: [60, 6, 0.5], pos: [0, 3, -30] },
+            { size: [60, 6, 0.5], pos: [0, 3, 30] },
+            { size: [0.5, 6, 60], pos: [-30, 3, 0] },
+            { size: [0.5, 6, 60], pos: [30, 3, 0] },
+        ];
+        walls.forEach(w => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(...w.size), wallMat);
+            m.position.set(...w.pos);
+            m.receiveShadow = true; m.castShadow = true;
+            scene.add(m);
+        });
 
-        // Rubble / obstacle props
-        const propMat = new THREE.MeshStandardMaterial({ color: 0x7a7a7a, roughness: 0.8, metalness: 0.1 });
+        // Props — rubble + crates
+        const rubbleMat = new THREE.MeshStandardMaterial({ color: 0x666666, roughness: 0.9 });
         for (let i = 0; i < 8; i++) {
-            const b = new THREE.Mesh(new THREE.BoxGeometry(1 + Math.random()*1.5, 1 + Math.random()*1.5, 1 + Math.random()*1.5), propMat);
-            b.position.set((Math.random()-0.5)*40, (b.geometry.parameters.height)/2, (Math.random()-0.5)*40 - 5);
-            b.rotation.set(Math.random(), Math.random(), Math.random());
-            b.castShadow = true; b.receiveShadow = true;
-            scene.add(b);
+            const m = new THREE.Mesh(new THREE.BoxGeometry(0.3 + Math.random() * 0.5, 0.2 + Math.random() * 0.3, 0.3 + Math.random() * 0.5), rubbleMat);
+            m.position.set((Math.random() - 0.5) * 40, 0.2, (Math.random() - 0.5) * 40);
+            m.rotation.set(Math.random(), Math.random(), Math.random());
+            m.castShadow = true; m.receiveShadow = true;
+            scene.add(m);
         }
 
-        // Crates
-        const crateMat = new THREE.MeshStandardMaterial({ color: 0x5c3a1e, roughness: 0.9, metalness: 0.0 });
+        const crateMat = new THREE.MeshStandardMaterial({ color: 0x5a3a1a, roughness: 0.8 });
         for (let i = 0; i < 5; i++) {
-            const c = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), crateMat);
-            c.position.set((Math.random()-0.5)*30, 0.6, (Math.random()-0.5)*30 - 5);
-            c.rotation.y = Math.random()*Math.PI;
-            c.castShadow = true; c.receiveShadow = true;
-            scene.add(c);
+            const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), crateMat);
+            m.position.set((Math.random() - 0.5) * 20, 0.4, (Math.random() - 0.5) * 20);
+            m.castShadow = true; m.receiveShadow = true;
+            scene.add(m);
         }
 
         // ===== SETUP MODULES =====
@@ -193,32 +202,13 @@
         setupGun(camera);
         setupHostage(scene, camera);
 
-        // ===== INPUT =====
-        function onShoot() { shootGun(); }
-        function onInspect() { inspectGun(); }
-        function onGrab() { toggleGrab(); }
-        function onSlide() { playerState.isSliding = true; }
-        function onDive() { playerState.isDiving = true; }
-        function onLeanL() { playerState.lean = -1; }
-        function onLeanR() { playerState.lean = 1; }
-        function onLeanClear() { playerState.lean = 0; }
-
-        document.getElementById('shoot-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onShoot(); });
-        document.getElementById('inspect-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onInspect(); });
-        document.getElementById('grab-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onGrab(); });
-        document.getElementById('slide-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onSlide(); });
-        document.getElementById('dive-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onDive(); });
-        document.getElementById('lean-left-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onLeanL(); });
-        document.getElementById('lean-left-btn').addEventListener('touchend', onLeanClear);
-        document.getElementById('lean-right-btn').addEventListener('touchstart', (e) => { e.preventDefault(); onLeanR(); });
-        document.getElementById('lean-right-btn').addEventListener('touchend', onLeanClear);
-
-        // mouse
-        window.addEventListener('click', (e) => {
-            if (e.target.tagName === 'BUTTON' || e.target.classList.contains('btn')) return;
-            onShoot();
-        });
-        window.addEventListener('contextmenu', (e) => { e.preventDefault(); onInspect(); });
+        // ===== BUTTON WIRING =====
+        document.getElementById('shoot-btn').addEventListener('touchstart', (e) => { e.preventDefault(); shootGun(); });
+        document.getElementById('shoot-btn').addEventListener('click', () => shootGun());
+        document.getElementById('inspect-btn').addEventListener('touchstart', (e) => { e.preventDefault(); inspectGun(); });
+        document.getElementById('inspect-btn').addEventListener('click', () => inspectGun());
+        document.getElementById('grab-btn').addEventListener('touchstart', (e) => { e.preventDefault(); toggleGrab(); });
+        document.getElementById('grab-btn').addEventListener('click', () => toggleGrab());
 
         // ===== LOOP =====
         const clock = new THREE.Clock();
@@ -228,13 +218,15 @@
             updateMovement(delta);
             updateGun(delta);
             updateHostage(delta);
-            // lean effect on camera
-            camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, (playerState.lean || 0) * 0.15, delta * 8);
+
+            // Camera lean roll
+            const targetZ = playerState.lean * 0.18;
+            camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetZ, delta * 6);
+
             renderer.render(scene, camera);
         }
         animate();
 
-        // ===== RESIZE =====
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
             camera.updateProjectionMatrix();
