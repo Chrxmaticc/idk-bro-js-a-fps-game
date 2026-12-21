@@ -134,34 +134,37 @@ export function updateMovement(delta) {
     const forward = new THREE.Vector3(0, 0, -1).applyEuler(euler);
     const right = new THREE.Vector3(1, 0, 0).applyEuler(euler);
     direction.set(0, 0, 0);
+
     if (ps.moveForward) direction.add(forward);
-    if (ps.moveBackward) direction.add(forward.clone().negate());
-    if (ps.moveLeft) direction.add(right.clone().negate());
+    if (ps.moveBackward) direction.add(forward.negate());
+    if (ps.moveLeft) direction.add(right.negate());
     if (ps.moveRight) direction.add(right);
-    if (direction.lengthSq() > 0) direction.normalize();
+
+    if (direction.lengthSq() > 0) {
+        direction.normalize();
+    }
 
     let targetSpeed = ps.maxSpeed;
     if (ps.isSprinting) targetSpeed *= ps.sprintMultiplier;
     if (ps.isSliding) targetSpeed *= ps.slideBoost;
-    if (ps.isDiving) targetSpeed *= 0.4;
 
     const accel = ps.acceleration;
     const desiredVelocity = direction.clone().multiplyScalar(targetSpeed);
-    const velocityDelta = desiredVelocity.sub(velocity.clone());
+    const velocityDelta = desiredVelocity.sub(velocity);
     velocity.add(velocityDelta.multiplyScalar(Math.min(accel * delta, 1)));
 
-    const friction = (ps.isJumping || ps.isSliding) ? 0 : ps.friction;
-    const airControl = (ps.isJumping || ps.isSliding) ? ps.airControl : 1;
+    const friction = ps.isJumping || ps.isSliding ? 0 : ps.friction;
+    const airControl = ps.isJumping || ps.isSliding ? ps.airControl : 1;
     velocity.x -= velocity.x * friction * delta * airControl;
     velocity.z -= velocity.z * friction * delta * airControl;
 
-    if (!ps.isJumping && !ps.isSliding && !ps.isDiving) {
+    if (!ps.isJumping && !ps.isSliding) {
         velocity.y += ps.gravity * delta;
     }
 
-    if (ps.isJumping && !ps.wasJumping) {
+    if (ps.isJumping && !playerState.isJumping) {
         velocity.y = ps.jumpVelocity;
-        ps.wasJumping = true;
+        playerState.isJumping = true;
     }
 
     const moveDelta = velocity.clone().multiplyScalar(delta);
@@ -175,19 +178,10 @@ export function updateMovement(delta) {
     if (camera.position.y < ps.groundY + ps.baseHeight) {
         camera.position.y = ps.groundY + ps.baseHeight;
         velocity.y = 0;
-        ps.isJumping = false;
-        ps.wasJumping = false;
+        playerState.isJumping = false;
     }
 
-    if (ps.lean !== 0) {
-        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, ps.lean * 0.15, 0.1);
-    } else {
-        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, 0, 0.1);
-    }
-
-    walkTimer += delta * (ps.isSprinting ? 12 : 8);
-    if (ps.moveForward || ps.moveBackward || ps.moveLeft || ps.moveRight) {
-        const bobAmount = ps.isSprinting ? 0.04 : 0.02;
-        camera.position.y += Math.sin(walkTimer) * bobAmount;
-    }
+    const bobAmount = 0.05 * Math.sin(walkTimer * 8);
+    camera.position.y += bobAmount;
+    walkTimer += delta;
 }
