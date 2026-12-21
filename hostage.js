@@ -1,136 +1,78 @@
 import * as THREE from 'three';
 
-let gunMesh, muzzleFlash, flashMesh, slideMesh;
-let ammo = 7;
-const maxAmmo = 7;
-let canShoot = true;
-let recoilKick = 0;
-let slideOffset = 0;
-let isInspecting = false;
-let inspectTimer = 0;
+let hostageGroup;
+let hostageModel;
+let isGrabbed = false;
+let cameraRef;
 
-export function setupGun(camera) {
-    gunMesh = new THREE.Group();
+export function setupHostage(scene, camera) {
+    cameraRef = camera;
     
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.8, roughness: 0.3 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0x4a3b32, roughness: 0.9 });
-    const darkMetal = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.9, roughness: 0.2 });
+    hostageGroup = new THREE.Group();
+    hostageModel = new THREE.Group();
+    
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, roughness: 0.6 });
+    const shirtMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.9 });
+    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.9 });
 
-    // Slide
-    slideMesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.4), metalMat);
-    slideMesh.position.set(0, 0, -0.2);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.7, 0.25), shirtMat);
+    torso.position.y = 1.0;
     
-    // Frame
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.06, 0.35), darkMetal);
-    frame.position.set(0, -0.07, -0.15);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.3, 0.25), skinMat);
+    head.position.y = 1.5;
     
-    // Grip
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.22, 0.1), gripMat);
-    grip.position.set(0, -0.2, 0.05);
-    grip.rotation.x = -Math.PI / 8;
+    const leftArm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.6, 0.15), shirtMat);
+    leftArm.position.set(-0.35, 1.0, 0);
+    const rightArm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.6, 0.15), shirtMat);
+    rightArm.position.set(0.35, 1.0, 0);
 
-    // Trigger
-    const triggerGuard = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.12), metalMat);
-    triggerGuard.position.set(0, -0.12, -0.05);
+    const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), pantsMat);
+    leftLeg.position.set(-0.15, 0.4, 0);
+    const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), pantsMat);
+    rightLeg.position.set(0.15, 0.4, 0);
 
-    // Muzzle Flash
-    muzzleFlash = new THREE.PointLight(0xffaa00, 0, 3);
-    muzzleFlash.position.set(0, 0, -0.45);
-    flashMesh = new THREE.Mesh(new THREE.SphereGeometry(0.05, 4, 4), new THREE.MeshBasicMaterial({ color: 0xffdd44, transparent: true, opacity: 0.8 }));
-    flashMesh.position.copy(muzzleFlash.position);
-    flashMesh.visible = false;
+    hostageModel.add(torso, head, leftArm, rightArm, leftLeg, rightLeg);
+    hostageGroup.add(hostageModel);
     
-    gunMesh.add(slideMesh, frame, grip, triggerGuard, muzzleFlash, flashMesh);
-    
-    // Default position (Bottom Right)
-    gunMesh.position.set(0.25, -0.25, -0.5);
-    camera.add(gunMesh);
+    hostageGroup.position.set(0, 0, -4); 
+    scene.add(hostageGroup);
 }
 
-export function shootGun() {
-    if (!canShoot || ammo <= 0 || isInspecting) return;
+export function toggleGrab() {
+    const distance = cameraRef.getWorldPosition(new THREE.Vector3()).distanceTo(hostageGroup.position);
     
-    ammo--;
-    document.getElementById('ammo').innerText = ammo;
-    canShoot = false;
-    
-    recoilKick = 0.08;
-    slideOffset = 0.06; 
-    muzzleFlash.intensity = 3;
-    flashMesh.visible = true;
-    
-    setTimeout(() => {
-        muzzleFlash.intensity = 0;
-        flashMesh.visible = false;
-        canShoot = true;
-    }, 200);
-
-    if (ammo <= 0) setTimeout(reload, 400);
-}
-
-function reload() {
-    setTimeout(() => {
-        ammo = maxAmmo;
-        document.getElementById('ammo').innerText = ammo;
-    }, 1200); 
-}
-
-export function inspectGun() {
-    if (isInspecting) return;
-    isInspecting = true;
-    inspectTimer = 0;
-}
-
-export function updateGun(delta) {
-    // 1. Inspect Animation
-    if (isInspecting) {
-        inspectTimer += delta;
+    if (!isGrabbed && distance < 4) {
+        isGrabbed = true;
+        // Shift model UP so its center aligns with the group's center
+        hostageModel.position.y = -1.0; 
+        // Rotate horizontally 
+        hostageModel.rotation.set(0, 0, Math.PI / 2); 
+    } else if (isGrabbed) {
+        isGrabbed = false;
+        hostageModel.rotation.set(0, 0, 0); 
+        hostageModel.position.set(0, 0, 0); 
+        hostageGroup.position.y = 0;
         
-        // Move to center screen
-        gunMesh.position.x = THREE.MathUtils.lerp(gunMesh.position.x, 0, delta * 10);
-        gunMesh.position.y = THREE.MathUtils.lerp(gunMesh.position.y, -0.2, delta * 10);
-        gunMesh.position.z = THREE.MathUtils.lerp(gunMesh.position.z, -0.4, delta * 10);
-        
-        // Spin it around
-        gunMesh.rotation.y += delta * 4;
-        gunMesh.rotation.x = Math.sin(inspectTimer * 3) * 0.5;
-        
-        // End inspect after 2.5 seconds
-        if (inspectTimer > 2.5) {
-            isInspecting = false;
-            gunMesh.rotation.set(0, 0, 0);
-            gunMesh.position.set(0.25, -0.25, -0.5); // Return to bottom right
-        }
-        return; // Skip sway/recoil while inspecting
+        const dir = new THREE.Vector3();
+        cameraRef.getWorldDirection(dir);
+        hostageGroup.position.add(dir.multiplyScalar(1.5)); 
     }
+}
 
-    // 2. Recoil
-    if (recoilKick > 0) {
-        gunMesh.position.z += recoilKick;
-        gunMesh.rotation.x = recoilKick * 1.5;
-        recoilKick -= delta * 3;
+export function updateHostage(delta) {
+    if (isGrabbed) {
+        // Position in front of the camera
+        const targetPos = new THREE.Vector3(0.3, -0.3, -1.2); 
+        targetPos.applyMatrix4(cameraRef.matrixWorld);
+        
+        hostageGroup.position.lerp(targetPos, delta * 10);
+        hostageGroup.quaternion.slerp(cameraRef.quaternion, delta * 10);
+        
+        // Struggle animation
+        const time = Date.now() * 0.005;
+        hostageModel.rotation.x = Math.sin(time) * 0.1;
     } else {
-        gunMesh.position.z = THREE.MathUtils.lerp(gunMesh.position.z, -0.5, delta * 15);
-        gunMesh.rotation.x = THREE.MathUtils.lerp(gunMesh.rotation.x, 0, delta * 15);
+        const time = Date.now() * 0.002;
+        hostageGroup.position.y = Math.sin(time) * 0.02;
     }
-
-    // 3. Slide return
-    if (slideOffset > 0) {
-        slideMesh.position.z += slideOffset * delta * 10;
-        slideOffset -= delta * 3;
-    } else {
-        slideMesh.position.z = THREE.MathUtils.lerp(slideMesh.position.z, -0.2, delta * 20);
-    }
-    
-    // 4. Idle Sway & Movement Bobbing
-    const time = Date.now() * 0.002;
-    const swayX = Math.sin(time) * 0.005;
-    const swayY = Math.cos(time * 0.5) * 0.005;
-    
-    gunMesh.position.x = THREE.MathUtils.lerp(gunMesh.position.x, 0.25 + swayX, delta * 10);
-    gunMesh.position.y = THREE.MathUtils.lerp(gunMesh.position.y, -0.25 + swayY, delta * 10);
 }
-`,
-    message: 'Add guns.js with muzzle flash, recoil, inspect animation, ammo system, procedural gun model',
-    path: 'guns.js',
-    repo: 'Chrxmaticc/idk-bro-js-a-fps-game' }
