@@ -2,9 +2,12 @@ import * as THREE from 'three';
 
 export const playerState = {
     moveForward: false, moveBackward: false, moveLeft: false, moveRight: false,
-    isSprinting: false, isSliding: false, isDiving: false, lean: 0,
+    isSprinting: false, isSliding: false, isDiving: false, isJumping: false, lean: 0,
     velocity: new THREE.Vector3(), direction: new THREE.Vector3(),
-    slideTimer: 0, diveTimer: 0, baseHeight: 1.6
+    slideTimer: 0, diveTimer: 0, baseHeight: 1.6, groundY: 0,
+    maxSpeed: 8.0, sprintMultiplier: 1.45, acceleration: 40.0, airControl: 0.35,
+    friction: 12.0, gravity: -24.0, jumpVelocity: 9.0, slideBoost: 1.6,
+    rotationX: 0, rotationY: 0,
 };
 
 let playerGroup, camera, renderer, playerBody;
@@ -14,14 +17,12 @@ let walkTimer = 0;
 export function setupMovement(pGroup, cam, rend, scene) {
     playerGroup = pGroup; camera = cam; renderer = rend;
 
-    // --- PLAYER BODY (Visible when looking down) ---
     playerBody = new THREE.Group();
     const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2a3b2c, roughness: 0.9 });
     const bootsMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.7 });
-    
-    // Legs
+
     const leftLeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), pantsMat);
-    leftLeg.position.set(-0.15, -0.4, 0); // Relative to camera
+    leftLeg.position.set(-0.15, -0.4, 0);
     const rightLeg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.8, 0.2), pantsMat);
     rightLeg.position.set(0.15, -0.4, 0);
 
@@ -33,9 +34,8 @@ export function setupMovement(pGroup, cam, rend, scene) {
     rightLeg.add(rightBoot);
 
     playerBody.add(leftLeg, rightLeg);
-    camera.add(playerBody); // Attach body to camera so it follows your eyes
+    camera.add(playerBody);
 
-    // --- TOUCH JOYSTICK ---
     const zone = document.getElementById('joystick-zone');
     const base = document.getElementById('joystick-base');
     const knob = document.getElementById('joystick-knob');
@@ -72,7 +72,6 @@ export function setupMovement(pGroup, cam, rend, scene) {
         playerState.moveForward = playerState.moveBackward = playerState.moveLeft = playerState.moveRight = playerState.isSprinting = false;
     });
 
-    // --- LOOK CONTROLS ---
     let touchStartX = 0, touchStartY = 0;
     document.addEventListener('touchstart', (e) => {
         if (e.target.closest('#joystick-zone') || e.target.classList.contains('btn')) return;
@@ -88,13 +87,12 @@ export function setupMovement(pGroup, cam, rend, scene) {
         touchStartX = touchX; touchStartY = touchY;
     });
     document.addEventListener('mousemove', (e) => {
-        if (e.buttons !== 1 || playerState.isDiving) return; 
+        if (e.buttons !== 1 || playerState.isDiving) return;
         euler.y -= e.movementX * 0.002; euler.x -= e.movementY * 0.002;
         euler.x = Math.max(-Math.PI/2 + 0.1, Math.min(Math.PI/2 - 0.1, euler.x));
         camera.quaternion.setFromEuler(euler);
     });
 
-    // PC Keyboard
     document.addEventListener('keydown', (e) => {
         if (e.code === 'KeyW') playerState.moveForward = true;
         if (e.code === 'KeyS') playerState.moveBackward = true;
@@ -105,6 +103,7 @@ export function setupMovement(pGroup, cam, rend, scene) {
         if (e.code === 'KeyE') playerState.lean = 1;
         if (e.code === 'ControlLeft') playerState.isSliding = true;
         if (e.code === 'KeyZ') playerState.isDiving = true;
+        if (e.code === 'Space') { e.preventDefault(); if (!playerState.isJumping) playerState.isJumping = true; }
     });
     document.addEventListener('keyup', (e) => {
         if (e.code === 'KeyW') playerState.moveForward = false;
@@ -113,71 +112,88 @@ export function setupMovement(pGroup, cam, rend, scene) {
         if (e.code === 'KeyD') playerState.moveRight = false;
         if (e.code === 'ShiftLeft') playerState.isSprinting = false;
         if (e.code === 'KeyQ' || e.code === 'KeyE') playerState.lean = 0;
+        if (e.code === 'ControlLeft') playerState.isSliding = false;
+        if (e.code === 'KeyZ') playerState.isDiving = false;
+        if (e.code === 'Space') playerState.isJumping = false;
     });
 }
 
 export function updateMovement(delta) {
-    let targetHeight = playerState.baseHeight;
-    
-    // 1. Slide/Dive Animations
-    if (playerState.isDiving) {
-        playerState.diveTimer += delta;
-        targetHeight = 0.4;
-        // Dive forward and tilt camera down
-        playerGroup.translateZ(-25 * delta); 
-        euler.x = THREE.MathUtils.lerp(euler.x, -0.5, delta * 5);
-        if (playerState.diveTimer > 1.2) { playerState.isDiving = false; playerState.diveTimer = 0; }
-    } else if (playerState.isSliding) {
-        playerState.slideTimer += delta;
-        targetHeight = 0.7;
-        // Tilt camera back slightly during slide
-        euler.x = THREE.MathUtils.lerp(euler.x, 0.2, delta * 5);
-        if (playerState.slideTimer > 0.8) { playerState.isSliding = false; playerState.slideTimer = 0; }
-    } else {
-        // Return pitch to normal if not diving/sliding
-        euler.x = THREE.MathUtils.lerp(euler.x, 0, delta * 5);
+    const ps = playerState;
+    const { velocity, direction } = ps;
+
+    if (ps.isDiving) {
+        ps.diveTimer += delta;
+        if (ps.diveTimer > 1.2) { ps.isDiving = false; ps.diveTimer = 0; }
+    } else if (ps.isSliding) {
+        ps.slideTimer += delta;
+        if (ps.slideTimer > 0.8) { ps.isSliding = false; ps.slideTimer = 0; }
     }
 
-    // Smooth camera height (crouch/dive)
-    camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetHeight, delta * 10);
-    camera.quaternion.setFromEuler(euler);
+    ps.direction.set(0, 0, 0);
+    euler.setFromQuaternion(camera.quaternion);
+    const forward = new THREE.Vector3(0, 0, -1).applyEuler(euler);
+    const right = new THREE.Vector3(1, 0, 0).applyEuler(euler);
 
-    // 2. Lean Mechanics (Shift camera left/right and tilt)
-    const targetLeanX = playerState.lean * 0.4; // Move camera sideways
-    const targetLeanZ = playerState.lean * -0.2; // Tilt camera (roll)
-    camera.position.x = THREE.MathUtils.lerp(camera.position.x, targetLeanX, delta * 10);
-    camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, targetLeanZ, delta * 10);
+    if (ps.moveForward) ps.direction.add(forward);
+    if (ps.moveBackward) ps.direction.add(forward.clone().negate());
+    if (ps.moveLeft) ps.direction.add(right.clone().negate());
+    if (ps.moveRight) ps.direction.add(right);
 
-    // 3. Walk/Run Leg Animations
-    if (playerState.moveForward || playerState.moveBackward || playerState.moveLeft || playerState.moveRight) {
-        walkTimer += delta * (playerState.isSprinting ? 15 : 10);
-        const bobAmount = playerState.isSprinting ? 0.08 : 0.04;
-        
-        // Bob camera
-        camera.position.y = THREE.MathUtils.lerp(camera.position.y, targetHeight + Math.sin(walkTimer) * bobAmount, delta * 10);
-        
-        // Swing legs
-        playerBody.children[0].rotation.x = Math.sin(walkTimer) * 0.5; // Left Leg
-        playerBody.children[1].rotation.x = Math.sin(walkTimer + Math.PI) * 0.5; // Right Leg
+    if (ps.direction.lengthSq() > 0) {
+        ps.direction.normalize();
+        let speed = ps.isSprinting ? ps.maxSpeed * ps.sprintMultiplier : ps.maxSpeed;
+        if (ps.isSliding) speed *= ps.slideBoost;
+
+        let control = ps.isJumping ? ps.airControl : 1.0;
+        const targetVel = ps.direction.clone().multiplyScalar(speed);
+        const diff = targetVel.sub(ps.velocity);
+        diff.x = Math.clamp(diff.x, -ps.acceleration * delta * control, ps.acceleration * delta * control);
+        diff.z = Math.clamp(diff.z, -ps.acceleration * delta * control, ps.acceleration * delta * control);
+        ps.velocity.add(diff);
+
+        ps.velocity.x -= ps.velocity.x * ps.friction * delta * control;
+        ps.velocity.z -= ps.velocity.z * ps.friction * delta * control;
     } else {
-        // Idle
-        playerBody.children[0].rotation.x = THREE.MathUtils.lerp(playerBody.children[0].rotation.x, 0, delta * 10);
-        playerBody.children[1].rotation.x = THREE.MathUtils.lerp(playerBody.children[1].rotation.x, 0, delta * 10);
+        ps.velocity.x *= (1 - ps.friction * delta);
+        ps.velocity.z *= (1 - ps.friction * delta);
     }
 
-    // 4. Physics Movement
-    const currentSpeed = playerState.isSliding ? 70.0 : (playerState.isSprinting ? 50.0 : 30.0);
-    playerState.velocity.x -= playerState.velocity.x * 10.0 * delta;
-    playerState.velocity.z -= playerState.velocity.z * 10.0 * delta;
+    ps.velocity.y += ps.gravity * delta;
 
-    playerState.direction.z = Number(playerState.moveForward) - Number(playerState.moveBackward);
-    playerState.direction.x = Number(playerState.moveRight) - Number(playerState.moveLeft);
-    playerState.direction.normalize();
+    if (ps.isJumping && !ps.hasJumped) {
+        ps.velocity.y = ps.jumpVelocity;
+        ps.hasJumped = true;
+    }
 
-    if (playerState.moveForward || playerState.moveBackward) playerState.velocity.z -= playerState.direction.z * currentSpeed * delta;
-    if (playerState.moveLeft || playerState.moveRight) playerState.velocity.x -= playerState.direction.x * currentSpeed * delta;
+    ps.playerGroup.position.add(ps.velocity.clone().multiplyScalar(delta));
+    ps.playerGroup.position.y = Math.max(ps.groundY, ps.playerGroup.position.y);
 
-    // Apply movement to the Player Group, not the Camera
-    playerGroup.translateX(-playerState.velocity.x * delta);
-    playerGroup.translateZ(playerState.velocity.z * delta);
+    if (ps.playerGroup.position.y <= ps.groundY && ps.velocity.y < 0) {
+        ps.velocity.y = 0;
+        ps.isJumping = false;
+        ps.hasJumped = false;
+    }
+
+    camera.position.copy(ps.playerGroup.position);
+    camera.position.y += ps.baseHeight;
+
+    if (ps.lean !== 0) {
+        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, ps.lean * 0.08, 0.1);
+    } else {
+        camera.rotation.z = THREE.MathUtils.lerp(camera.rotation.z, 0, 0.1);
+    }
+
+    const isMoving = ps.moveForward || ps.moveBackward || ps.moveLeft || ps.moveRight;
+    if (isMoving && !ps.isJumping && !ps.isSliding && !ps.isDiving) {
+        walkTimer += delta * (ps.isSprinting ? 12 : 8);
+        const bob = Math.sin(walkTimer) * 0.05;
+        camera.position.y += bob;
+        playerBody.position.y = -0.1 + bob * 0.5;
+        playerBody.rotation.y = Math.sin(walkTimer * 0.5) * 0.05;
+    } else {
+        walkTimer = 0;
+        playerBody.position.y = THREE.MathUtils.lerp(playerBody.position.y, -0.1, 0.1);
+        playerBody.rotation.y = THREE.MathUtils.lerp(playerBody.rotation.y, 0, 0.1);
+    }
 }
