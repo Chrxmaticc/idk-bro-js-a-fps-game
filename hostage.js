@@ -201,6 +201,6 @@ export function updateMovement(delta) {
     }
 }
 `,
-    message: 'Add complete movement.js with irl physics: gravity, jump, slide, dive, friction, air control, leg animation',
+    message: 'Add complete movement.js with real irl physics: gravity, jump, slide, dive, friction, air control, leg animation',
     path: 'movement.js',
     repo: 'Chrxmaticc/idk-bro-js-a-fps-game' }
